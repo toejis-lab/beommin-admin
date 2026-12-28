@@ -103,6 +103,13 @@ th.stick{background:#FBFAF7}
 .modal.on{display:flex}
 .dlg{background:var(--paper);border-radius:18px;width:100%;max-width:560px;padding:26px 28px;box-shadow:0 30px 70px -20px rgba(10,27,46,.5)}
 .dlg.wide{max-width:860px}
+/* 회원 목록 : 성의 첫 자음·성으로 고르는 단추 */
+.cho{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.cho button{min-width:42px;height:40px;padding:0 10px;border:1px solid var(--line);background:#fff;border-radius:10px;font:inherit;font-size:15px;font-weight:600;color:var(--ink);cursor:pointer}
+.cho button small{font-weight:400;color:var(--sub);margin-left:3px;font-size:12.5px}
+.cho button.on{background:#0A1B2E;border-color:#0A1B2E;color:#fff}
+.cho button.on small{color:#C9D3DF}
+.cho button:disabled{opacity:.32;cursor:default}
 /* 보기 전용 창 (목록의 줄을 누르면 뜸) */
 tr[data-k]{cursor:pointer}
 tr[data-k]:hover td{background:#FBFAF7}
@@ -230,6 +237,7 @@ tr.past td:not(.stick){opacity:.55}
       <div class="note hide" id="cmpNote"></div>
       <div class="hint2" id="cmpLast"></div>
       <div class="bar"><input type="search" id="mQ" placeholder="이름이나 휴대폰 번호로 찾기"><select id="mF"><option value="">전체</option><option value="off">혜택 중지</option><option value="noacc">로그인 준비 안 됨</option><option value="first">처음 비밀번호 그대로</option></select></div>
+      <div class="cho" id="mCho"></div><div class="cho hide" id="mSur"></div>
       <div class="box"><div class="scroll"><table><thead><tr><th>이름</th><th>휴대폰</th><th>생년월일</th><th>상태</th><th class="stick"></th></tr></thead><tbody id="mBody"></tbody></table></div></div>
     </section>
     <!-- 협약 업체 -->
@@ -426,6 +434,23 @@ async function loadMembers() {
   try { A.members = (await BF.listMembers()).sort((a, b) => a.name.localeCompare(b.name, 'ko')); } catch (e) { toast(e.message); A.members = []; }
   renderMembers();
 }
+// 성의 첫 자음 (쌍자음은 홑자음에 넣음. 한글이 아니면 '기타')
+const CHO = ['ㄱ', 'ㄱ', 'ㄴ', 'ㄷ', 'ㄷ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅂ', 'ㅅ', 'ㅅ', 'ㅇ', 'ㅈ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+const CHO_ROW = ['ㄱ', 'ㄴ', 'ㄷ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅅ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+const surOf = n => String(n || '').trim().slice(0, 1);
+const choOf = n => { const c = surOf(n).charCodeAt(0); return c >= 0xAC00 && c <= 0xD7A3 ? CHO[Math.floor((c - 0xAC00) / 588)] : '기타'; };
+function paintCho(all) {
+  const cnt = {}; all.forEach(m => { const k = choOf(m.name); cnt[k] = (cnt[k] || 0) + 1; });
+  if (A.cho && !cnt[A.cho]) { A.cho = ''; A.sur = ''; }
+  $('#mCho').innerHTML = `<button data-c="" class="${A.cho ? '' : 'on'}">전체</button>` + CHO_ROW.concat(cnt['기타'] ? ['기타'] : []).map(c => `<button data-c="${c}" class="${A.cho === c ? 'on' : ''}" ${cnt[c] ? '' : 'disabled'}>${c}</button>`).join('');
+  const sur = {}; if (A.cho) all.filter(m => choOf(m.name) === A.cho).forEach(m => { const k = surOf(m.name); sur[k] = (sur[k] || 0) + 1; });
+  const keys = Object.keys(sur).sort((a, b) => a.localeCompare(b, 'ko'));
+  if (A.sur && !sur[A.sur]) A.sur = '';
+  const el = $('#mSur'); el.classList.toggle('hide', keys.length < 2);
+  el.innerHTML = keys.length < 2 ? '' : `<button data-s="" class="${A.sur ? '' : 'on'}">${A.cho} 전체<small>${keys.reduce((n, k) => n + sur[k], 0)}</small></button>` + keys.map(k => `<button data-s="${esc(k)}" class="${A.sur === k ? 'on' : ''}">${esc(k)}<small>${sur[k]}</small></button>`).join('');
+}
+$('#mCho').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (!b || b.disabled) return; A.cho = b.dataset.c; A.sur = ''; renderMembers(); });
+$('#mSur').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (!b) return; A.sur = b.dataset.s; renderMembers(); });
 function renderMembers() {
   const all = A.members, off = all.filter(m => !m.active).length, noacc = all.filter(m => !m.accountReady).length;
   $('#mStats').innerHTML = [['전체 회원', all.length], ['혜택 받는 회원', all.length - off], ['혜택 중지', off], ['로그인 준비 안 됨', noacc]]
@@ -435,7 +460,8 @@ function renderMembers() {
   if (can) pn.innerHTML = `<span>로그인 계정이 아직 없는 회원이 <b>${can}명</b> 있습니다. 계정을 만들어야 회원이 로그인할 수 있습니다.</span><button class="btn navy" id="pendBtn">계정 만들기</button>`;
   paintCmpNote();
   const q = $('#mQ').value.trim().toLowerCase(), f = $('#mF').value, qd = BF.digits(q);
-  const list = all.filter(m => (!q || m.name.toLowerCase().includes(q) || (qd && m.phone.includes(qd))) &&
+  paintCho(all);
+  const list = all.filter(m => (!A.cho || choOf(m.name) === A.cho) && (!A.sur || surOf(m.name) === A.sur) && (!q || m.name.toLowerCase().includes(q) || (qd && m.phone.includes(qd))) &&
     (!f || (f === 'off' && !m.active) || (f === 'noacc' && !m.accountReady) || (f === 'first' && m.accountReady && m.mustChange)));
   $('#mBody').innerHTML = list.length ? list.map(m => `<tr data-k="${m.phone}">
     <td style="white-space:normal;min-width:120px"><b>${esc(m.name)}</b><div class="sub2 num">${esc([m.gender, m.joinDate ? '가입 ' + m.joinDate.replace(/-/g, '.') : ''].filter(Boolean).join(' · '))}</div>${m.memo ? `<div class="sub2">${esc(m.memo)}</div>` : ''}</td>
