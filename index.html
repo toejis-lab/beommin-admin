@@ -103,6 +103,15 @@ th.stick{background:#FBFAF7}
 .modal.on{display:flex}
 .dlg{background:var(--paper);border-radius:18px;width:100%;max-width:560px;padding:26px 28px;box-shadow:0 30px 70px -20px rgba(10,27,46,.5)}
 .dlg.wide{max-width:860px}
+/* 보기 전용 창 (목록의 줄을 누르면 뜸) */
+tr[data-k]{cursor:pointer}
+tr[data-k]:hover td{background:#FBFAF7}
+.dv{display:flex;gap:14px;padding:11px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.6}
+.dv>span{flex:none;width:104px;color:var(--sub);font-size:14px}
+.dv>div{flex:1;min-width:0;word-break:break-word}
+.dph{height:220px;border-radius:12px;background:#ECE9E2 center/cover;margin-bottom:14px}
+.dimg{display:block;width:100%;border-radius:12px;margin-bottom:10px}
+#dLead .tag{margin-right:4px}
 .dlg h3{margin:0 0 4px;font-size:22px;letter-spacing:-.02em}
 .dlg .lead{margin:0 0 20px;color:var(--sub);font-size:14.5px}
 .dlg .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
@@ -337,6 +346,13 @@ tr.past td:not(.stick){opacity:.55}
   <div class="foot"><button type="button" class="btn line" data-close>닫기</button><button type="button" class="btn line red hide" id="eHide">회원 화면에서 숨기기</button><button type="button" class="btn navy hide" id="eSeen">확인함</button></div>
 </div></div>
 
+<!-- 보기 전용 창 (업체·회원·행사) -->
+<div class="modal" id="mdD"><div class="dlg">
+  <h3 id="dTitle"></h3><p class="lead" id="dLead"></p>
+  <div id="dBody"></div>
+  <div class="foot"><button type="button" class="btn line" data-close>닫기</button><button type="button" class="btn navy" id="dEdit">수정</button></div>
+</div></div>
+
 <!-- 엑셀 미리 보기 창 -->
 <div class="modal" id="mdX"><div class="dlg wide">
   <h3>엑셀 명단 확인</h3><p class="lead" id="xLead"></p>
@@ -365,6 +381,45 @@ const closeM = () => $$('.modal.on').forEach(m => m.classList.remove('on'));
 document.addEventListener('click', e => { if (e.target.closest('[data-close]')) { if (A.working) return; closeM(); } });
 const birthOk = b => /^\d{6}$/.test(b || '');
 const plainName = n => String(n || '').replace(/^\(예시\)\s*/, '');
+/* 보기 전용 창 : 목록의 줄을 누르면 내용만 보여 준다. 고치려면 창 아래 「수정」 */
+const kv = (k, v) => v ? `<div class="dv"><span>${k}</span><div>${v}</div></div>` : '';
+const nl2 = s => esc(s || '').replace(/\n/g, '<br>');
+let viewTok = 0;
+function openView(title, lead, html, onEdit) { $('#dTitle').textContent = title; $('#dLead').innerHTML = lead; $('#dBody').innerHTML = html; A.viewEdit = onEdit; openM('mdD'); return ++viewTok; }
+const rowOf = e => { const tr = e.target.closest('tr[data-k]'); return tr ? tr.dataset.k : ''; };
+const md = t => { const d = new Date(t); return String(d.getMonth() + 1).padStart(2, '0') + '.' + String(d.getDate()).padStart(2, '0'); };
+async function viewMember(m) {
+  const tok = openView(m.name, `<span class="tag ${m.active ? '' : 'off'}">${m.active ? '혜택 받는 중' : '혜택 중지'}</span>${!m.accountReady ? '<span class="tag gray">로그인 준비 안 됨</span>' : m.mustChange ? '<span class="tag blue">처음 비밀번호 그대로</span>' : '<span class="tag">비밀번호 바꿈</span>'}`,
+    kv('휴대폰', `<span class="num">${BF.fmtPhone(m.phone)}</span>`) + kv('성별', esc(m.gender)) + kv('생년월일', birthOk(m.birth6) ? `<span class="num">${m.birth6}</span> (${BF.ageBand(m.birth6)})` : '없음') + kv('가입일', esc((m.joinDate || '').replace(/-/g, '.'))) + kv('메모', nl2(m.memo))
+    + `<div class="dv hide" id="dMgr"><span>담당 업체</span><div></div></div><div class="dv"><span>올해 할인 확인</span><div id="dCnt">불러오는 중…</div></div>`, () => openMember(m));
+  try {
+    const y = BF.today().slice(0, 4), uids = [m.uid, ...(m.oldUids || [])].filter(Boolean);
+    const [vs, gs, ps] = await Promise.all([BF.listVisits(y + '-01-01', BF.today()), A.managers.length ? A.managers : BF.listManagers(), A.partners.length ? A.partners : BF.listPartners(true)]);
+    if (tok !== viewTok) return;
+    const mine = vs.filter(v => uids.includes(v.muid)).sort((a, b) => (b.day || '').localeCompare(a.day || ''));
+    $('#dCnt').innerHTML = mine.length ? `<b>${mine.length}번</b><div class="sub2" style="margin-top:4px">${mine.slice(0, 5).map(v => esc((v.day || '').slice(5).replace('-', '.') + ' ' + (v.partnerName || ''))).join('<br>')}${mine.length > 5 ? '<br>…' : ''}</div>` : '아직 없습니다';
+    const g = gs.find(x => x.phone === m.phone);
+    if (g && g.partnerIds.length) { const el = $('#dMgr'); el.classList.remove('hide'); el.lastElementChild.innerHTML = g.partnerIds.map(id => { const p = ps.find(x => x.id === id); return esc(p ? p.name : id); }).join('<br>'); }
+  } catch (e) { if (tok === viewTok) $('#dCnt').textContent = '불러오지 못했습니다'; }
+}
+async function viewPartner(p) {
+  const g = mgrOf(p.id);
+  const tok = openView(p.name, `<span class="tag">${esc(p.category || '종류 없음')}</span>${[p.city, p.dong].filter(Boolean).length ? `<span class="tag gray">${esc([p.city, p.dong].filter(Boolean).join(' '))}</span>` : ''}${p.visible === false ? '<span class="tag off">숨김</span>' : ''}${p.unseen ? '<span class="tag gold">최근 수정됨</span>' : ''}`,
+    `<div class="dph" id="dPh" ${p.thumb ? `style="background-image:url('${p.thumb}')"` : ''}></div>` + kv('회원 혜택', `<b>${nl2(p.benefit)}</b>`) + kv('영업시간', nl2(p.hours)) + kv('주소', esc(p.address)) + kv('전화', `<span class="num">${esc(p.phone)}</span>`) + kv('소개 글', nl2(p.desc))
+    + kv('담당자', g ? `<span class="num">${BF.fmtPhone(g.phone)}</span>${g.name ? ' ' + esc(g.name) : ''} ${g.linked === 'member' ? '<span class="tag blue">회원</span>' : ''}` : '없음')
+    + `<div class="dv"><span>이번 달 할인 확인</span><div id="dCnt">불러오는 중…</div></div>`, () => openPartner(p));
+  if (!p.thumb) $('#dPh').classList.add('hide');
+  BF.getPhoto(p.id).then(u => { if (tok === viewTok && u) { const el = $('#dPh'); el.classList.remove('hide'); el.style.backgroundImage = `url('${u}')`; } }).catch(() => { });
+  try { const t = BF.today(), vs = await BF.listVisits(t.slice(0, 8) + '01', t); if (tok !== viewTok) return; const n = vs.filter(v => v.partnerId === p.id).length; $('#dCnt').innerHTML = n ? `<b>${n}건</b>` : '아직 없습니다'; }
+  catch (e) { if (tok === viewTok) $('#dCnt').textContent = '불러오지 못했습니다'; }
+}
+async function viewEvent(v) {
+  const st = BF.evState(v);
+  const tok = openView(v.title, `<span class="tag ${st.k === 'end' ? 'gray' : st.k === 'live' ? '' : 'navy'}">${st.k === 'soon' ? '예정 ' + st.label : st.label}</span>${v.visible === false ? '<span class="tag off">숨김</span>' : ''}`,
+    `<div id="dPics">${v.thumb ? `<div class="dph" style="background-image:url('${v.thumb}')"></div>` : ''}</div>` + kv('기간', `<span class="num">${esc(BF.fmtPeriod(v.start, v.end))}</span>`) + kv('장소', esc(v.place)) + kv('내용', nl2(v.body)) + kv('사진', (v.photoCount || 0) + '장'), () => openEvent(v));
+  if (v.photoCount) { const ph = await BF.getEventPhotos(v.id); if (tok === viewTok && ph.length) $('#dPics').innerHTML = ph.map(u => `<img class="dimg" src="${u}" alt="">`).join(''); }
+}
+$('#dEdit').addEventListener('click', () => { const f = A.viewEdit; if (A.working) return; closeM(); if (f) f(); });
 
 /* ───────── 회원 ───────── */
 async function loadMembers() {
@@ -382,7 +437,7 @@ function renderMembers() {
   const q = $('#mQ').value.trim().toLowerCase(), f = $('#mF').value, qd = BF.digits(q);
   const list = all.filter(m => (!q || m.name.toLowerCase().includes(q) || (qd && m.phone.includes(qd))) &&
     (!f || (f === 'off' && !m.active) || (f === 'noacc' && !m.accountReady) || (f === 'first' && m.accountReady && m.mustChange)));
-  $('#mBody').innerHTML = list.length ? list.map(m => `<tr>
+  $('#mBody').innerHTML = list.length ? list.map(m => `<tr data-k="${m.phone}">
     <td style="white-space:normal;min-width:120px"><b>${esc(m.name)}</b><div class="sub2 num">${esc([m.gender, m.joinDate ? '가입 ' + m.joinDate.replace(/-/g, '.') : ''].filter(Boolean).join(' · '))}</div>${m.memo ? `<div class="sub2">${esc(m.memo)}</div>` : ''}</td>
     <td class="num">${BF.fmtPhone(m.phone)}</td>
     <td class="num">${birthOk(m.birth6) ? m.birth6 : '<span class="tag off">없음</span>'}</td>
@@ -454,7 +509,7 @@ function placePop(btn) {
   pop.style.top = (r.bottom + hh + 8 > innerHeight ? Math.max(8, r.top - hh - 4) : r.bottom + 4) + 'px';
 }
 $('#mBody').addEventListener('click', e => {
-  const b = e.target.closest('[data-op]'); if (!b) return;
+  const b = e.target.closest('[data-op]'); if (!b) { const k = rowOf(e), x = k && A.members.find(y => y.phone === k); if (x) viewMember(x); return; }
   const m = A.members.find(x => x.phone === b.parentElement.dataset.ph); if (!m) return;
   if (b.dataset.op === 'more') { e.stopPropagation(); return openMPop(m, b); }
   memberOp(m, b.dataset.op);
@@ -576,7 +631,7 @@ function renderPartners() {
   const bd = $('#pBadge'); bd.textContent = unseen; bd.classList.toggle('hide', !unseen);
   const en = $('#editNote'); en.classList.toggle('hide', !unseen);
   if (unseen) en.innerHTML = `<span>업체 담당자가 직접 고친 업체가 <b>${unseen}곳</b> 있습니다. 바뀌기 전과 바뀐 뒤를 확인해 주세요.</span><button class="btn navy" id="editGo">바뀐 내용 보기</button>`;
-  $('#pBody').innerHTML = list.length ? list.map(p => { const g = mgrOf(p.id), hasHist = A.edits.some(e => e.partnerId === p.id); return `<tr>
+  $('#pBody').innerHTML = list.length ? list.map(p => { const g = mgrOf(p.id), hasHist = A.edits.some(e => e.partnerId === p.id); return `<tr data-k="${esc(p.id)}">
     <td><div class="th" ${p.thumb ? `style="background-image:url('${p.thumb}')"` : ''}>${p.thumb ? '' : esc(plainName(p.name).slice(0, 1))}</div></td>
     <td data-id="${esc(p.id)}" style="white-space:normal;min-width:200px"><b>${esc(p.name)}</b> ${p.visible === false ? '<span class="tag off">숨김</span>' : ''} ${p.unseen ? '<button class="tag gold" data-op="hist">최근 수정됨</button>' : ''}<div class="sub2">${esc([p.category, [p.city, p.dong].filter(Boolean).join(' ')].filter(Boolean).join(' · '))}${p.phone ? ' · ' + esc(p.phone) : ''}</div>
       <div class="sub2" style="margin-top:3px">담당자 ${g ? `<span class="num" style="color:var(--ink)">${BF.fmtPhone(g.phone)}</span>${g.name ? ' ' + esc(g.name) : ''} ${g.linked === 'member' ? '<span class="tag blue">회원</span>' : g.mustChange ? '<span class="tag gray">처음 비밀번호</span>' : ''}` : '없음'}</div></td>
@@ -709,7 +764,7 @@ async function partnerOp(p, op) {
   } catch (x) { toast(BF.friendly(x).message); }
 }
 $('#pBody').addEventListener('click', e => {
-  const b = e.target.closest('[data-op]'); if (!b) return;
+  const b = e.target.closest('[data-op]'); if (!b) { const k = rowOf(e), x = k && A.partners.find(y => y.id === k); if (x) viewPartner(x); return; }
   const p = A.partners.find(x => x.id === b.parentElement.dataset.id); if (!p) return;
   if (b.dataset.op === 'more') { e.stopPropagation(); return openPop(p, b); }
   partnerOp(p, b.dataset.op);
@@ -815,7 +870,7 @@ async function loadEvents() {
   renderEvents();
 }
 function renderEvents() {
-  $('#vBody').innerHTML = A.events.length ? A.events.map(v => { const st = BF.evState(v); return `<tr class="${st.k === 'end' ? 'past' : ''}">
+  $('#vBody').innerHTML = A.events.length ? A.events.map(v => { const st = BF.evState(v); return `<tr data-k="${esc(v.id)}" class="${st.k === 'end' ? 'past' : ''}">
     <td><div class="th" ${v.thumb ? `style="background-image:url('${v.thumb}')"` : ''}>${v.thumb ? '' : esc((v.start || '').slice(5).replace('-', '.'))}</div></td>
     <td style="white-space:normal;min-width:180px"><b>${esc(v.title)}</b> <span class="tag ${st.k === 'end' ? 'gray' : st.k === 'live' ? '' : 'navy'}">${st.k === 'soon' ? '예정 ' + st.label : st.label}</span> ${v.visible === false ? '<span class="tag off">숨김</span>' : ''}<div class="sub2">사진 ${v.photoCount || 0}장</div></td>
     <td class="wrap"><span class="num">${esc(BF.fmtPeriod(v.start, v.end))}</span><div class="sub2">${esc(v.place || '')}</div></td>
@@ -871,7 +926,7 @@ async function eventOp(v, op) {
   } catch (x) { toast(BF.friendly(x).message); }
 }
 $('#vBody').addEventListener('click', e => {
-  const b = e.target.closest('[data-op]'); if (!b) return;
+  const b = e.target.closest('[data-op]'); if (!b) { const k = rowOf(e), x = k && A.events.find(y => y.id === k); if (x) viewEvent(x); return; }
   const v = A.events.find(x => x.id === b.parentElement.dataset.id); if (!v) return;
   if (b.dataset.op === 'more') {
     e.stopPropagation(); const pop = $('#pop'); pop.dataset.kind = 'v'; pop.dataset.id = v.id;
