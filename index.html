@@ -232,7 +232,7 @@ tr.past td:not(.stick){opacity:.55}
     <button class="nav" data-t="events">행사</button>
     <button class="nav" data-t="stats">통계</button>
     <button class="nav" data-t="about">앱 정보</button>
-    <div class="who"><span id="who"></span><button id="outBtn">로그아웃</button></div>
+    <div class="who"><span id="who"></span><button id="pwBtn">비밀번호 바꾸기</button><button id="outBtn">로그아웃</button></div>
   </aside>
   <main class="main">
     <!-- 회원 -->
@@ -282,6 +282,17 @@ tr.past td:not(.stick){opacity:.55}
 </div>
 
 <!-- 회원 창 -->
+<!-- 관리자 비밀번호 바꾸기 창 -->
+<div class="modal" id="mdW"><form class="dlg" id="wForm" autocomplete="off">
+  <h3>비밀번호 바꾸기</h3><p class="lead">관리 화면에 로그인할 때 쓰는 비밀번호를 바꿉니다.</p>
+  <label class="fld"><span>지금 비밀번호</span><input id="wCur" type="password" autocomplete="current-password"></label>
+  <label class="fld"><span>새 비밀번호 (8자 이상)</span><input id="wNew" type="password" autocomplete="new-password" maxlength="64"></label>
+  <label class="fld"><span>새 비밀번호 한 번 더</span><input id="wNew2" type="password" autocomplete="new-password" maxlength="64"></label>
+  <label style="display:flex;align-items:center;gap:8px;margin:0 0 10px"><input type="checkbox" id="wShow" style="width:18px;height:18px"> 입력한 비밀번호 보이기</label>
+  <div class="err" id="wErr"></div>
+  <div class="foot"><button type="button" class="btn line" data-close>취소</button><button class="btn navy" id="wSave" type="submit">바꾸기</button></div>
+</form></div>
+
 <div class="modal" id="mdM"><form class="dlg" id="mForm">
   <h3 id="mTitle">회원 추가</h3><p class="lead" id="mLead"></p>
   <div class="g2"><label class="fld"><span>이름</span><input id="fName" required></label>
@@ -1095,6 +1106,24 @@ $('#gForm').addEventListener('submit', async e => {
   e.preventDefault(); const err = $('#gErr'); err.textContent = ''; const b = $('#gBtn'); b.disabled = true;
   try { enter(await BF.adminLogin($('#gEmail').value.trim(), $('#gPw').value)); $('#gPw').value = ''; } catch (x) { err.textContent = BF.friendly(x).message; }
   b.disabled = false;
+});
+/* 관리자 비밀번호 바꾸기 */
+$('#pwBtn').addEventListener('click', () => {
+  ['#wCur', '#wNew', '#wNew2'].forEach(s => { $(s).value = ''; $(s).type = 'password'; }); $('#wShow').checked = false; $('#wErr').textContent = '';
+  openM('mdW'); $('#wCur').focus();
+});
+$('#wShow').addEventListener('change', () => ['#wCur', '#wNew', '#wNew2'].forEach(s => { $(s).type = $('#wShow').checked ? 'text' : 'password'; }));
+$('#wForm').addEventListener('submit', async e => {
+  e.preventDefault(); const err = $('#wErr'); err.textContent = '';
+  const cur = $('#wCur').value, nw = $('#wNew').value, nw2 = $('#wNew2').value;
+  if (!cur) return err.textContent = '지금 비밀번호를 넣어 주세요.';
+  if (nw.length < 8) return err.textContent = '새 비밀번호는 8자 이상으로 정해 주세요.';
+  if (nw !== nw2) return err.textContent = '새 비밀번호 두 칸이 서로 다릅니다.';
+  if (nw === cur) return err.textContent = '지금 비밀번호와 다른 것으로 정해 주세요.';
+  const b = $('#wSave'); b.disabled = true;
+  try { await BF.adminChangePassword(cur, nw); closeM(); toast('비밀번호를 바꿨습니다. 다음 로그인부터 새 비밀번호를 쓰세요.'); }
+  catch (x) { err.textContent = x.message || '바꾸지 못했습니다. 잠시 뒤 다시 해 주세요.'; }
+  finally { b.disabled = false; ['#wCur', '#wNew', '#wNew2'].forEach(s => { $(s).value = ''; }); }
 });
 $('#outBtn').addEventListener('click', async () => { await BF.logout('admin'); $('#shell').classList.add('hide'); $('#gate').classList.remove('hide'); });
 $('#resetDemo').addEventListener('click', () => { if (confirm('연습 자료를 처음 상태로 되돌릴까요?')) { BF.resetDemo(); switchTab('members'); toast('처음 상태로 되돌렸습니다'); } });
