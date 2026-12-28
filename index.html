@@ -110,6 +110,13 @@ th.stick{background:#FBFAF7}
 .cho button.on{background:#0A1B2E;border-color:#0A1B2E;color:#fff}
 .cho button.on small{color:#C9D3DF}
 .cho button:disabled{opacity:.32;cursor:default}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px}
+.pager .pinfo{font-size:14px;color:var(--sub)}
+.pager .pbtns{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.pager button{min-width:42px;height:42px;padding:0 12px;border:1px solid var(--line);background:#fff;border-radius:10px;font:inherit;font-size:15px;font-weight:600;color:var(--ink);cursor:pointer}
+.pager button.on{background:#0A1B2E;border-color:#0A1B2E;color:#fff}
+.pager button:disabled{opacity:.32;cursor:default}
+.pager .gap{color:var(--sub);padding:0 2px}
 /* 보기 전용 창 (목록의 줄을 누르면 뜸) */
 tr[data-k]{cursor:pointer}
 tr[data-k]:hover td{background:#FBFAF7}
@@ -236,9 +243,10 @@ tr.past td:not(.stick){opacity:.55}
       <div class="note hide" id="pendNote"></div>
       <div class="note hide" id="cmpNote"></div>
       <div class="hint2" id="cmpLast"></div>
-      <div class="bar"><input type="search" id="mQ" placeholder="이름이나 휴대폰 번호로 찾기"><select id="mF"><option value="">전체</option><option value="off">혜택 중지</option><option value="noacc">로그인 준비 안 됨</option><option value="first">처음 비밀번호 그대로</option></select></div>
+      <div class="bar"><input type="search" id="mQ" placeholder="이름이나 휴대폰 번호로 찾기"><select id="mF"><option value="">전체</option><option value="off">혜택 중지</option><option value="noacc">로그인 준비 안 됨</option><option value="first">처음 비밀번호 그대로</option></select><select id="mPer" aria-label="한 페이지에 보이는 회원 수"><option value="20">20명씩</option><option value="50">50명씩</option><option value="100">100명씩</option></select></div>
       <div class="cho" id="mCho"></div><div class="cho hide" id="mSur"></div>
       <div class="box"><div class="scroll"><table><thead><tr><th>이름</th><th>휴대폰</th><th>생년월일</th><th>상태</th><th class="stick"></th></tr></thead><tbody id="mBody"></tbody></table></div></div>
+      <div class="pager hide" id="mPage"></div>
     </section>
     <!-- 협약 업체 -->
     <section id="tPartners" class="hide">
@@ -449,8 +457,27 @@ function paintCho(all) {
   const el = $('#mSur'); el.classList.toggle('hide', keys.length < 2);
   el.innerHTML = keys.length < 2 ? '' : `<button data-s="" class="${A.sur ? '' : 'on'}">${A.cho} 전체<small>${keys.reduce((n, k) => n + sur[k], 0)}</small></button>` + keys.map(k => `<button data-s="${esc(k)}" class="${A.sur === k ? 'on' : ''}">${esc(k)}<small>${sur[k]}</small></button>`).join('');
 }
-$('#mCho').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (!b || b.disabled) return; A.cho = b.dataset.c; A.sur = ''; renderMembers(); });
-$('#mSur').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (!b) return; A.sur = b.dataset.s; renderMembers(); });
+$('#mCho').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (!b || b.disabled) return; A.cho = b.dataset.c; A.sur = ''; A.page = 1; renderMembers(); });
+$('#mSur').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (!b) return; A.sur = b.dataset.s; A.page = 1; renderMembers(); });
+/* 회원 목록 페이지 나누기 : 한 페이지 인원(20·50·100)은 기기마다 기억, 처음 값은 핸드폰 20 · 컴퓨터 50 */
+const PER_KEY = 'bf_admin_per';
+function perOf() {
+  let v = 0; try { v = +localStorage.getItem(PER_KEY); } catch (e) {}
+  return [20, 50, 100].includes(v) ? v : (window.matchMedia('(max-width:760px)').matches ? 20 : 50);
+}
+function paintPager(total, per, pages) {
+  const el = $('#mPage'); el.classList.toggle('hide', !total);
+  if (!total) { el.innerHTML = ''; return; }
+  const p = A.page, from = (p - 1) * per + 1, to = Math.min(total, p * per);
+  let nums = [];
+  if (pages <= 7) for (let i = 1; i <= pages; i++) nums.push(i);
+  else { const a = Math.max(2, Math.min(p - 1, pages - 3)), b = Math.min(pages - 1, a + 2); nums = [1]; if (a > 2) nums.push(0); for (let i = a; i <= b; i++) nums.push(i); if (b < pages - 1) nums.push(0); nums.push(pages); }
+  el.innerHTML = `<span class="pinfo num">${total.toLocaleString()}명 중 ${from.toLocaleString()}~${to.toLocaleString()}번째</span>` + (pages < 2 ? '' :
+    `<span class="pbtns"><button data-p="${p - 1}" ${p <= 1 ? 'disabled' : ''}>이전</button>` + nums.map(n => n ? `<button data-p="${n}" class="num ${n === p ? 'on' : ''}">${n}</button>` : '<span class="gap">…</span>').join('') + `<button data-p="${p + 1}" ${p >= pages ? 'disabled' : ''}>다음</button></span>`);
+}
+$('#mPer').value = String(perOf());
+$('#mPer').addEventListener('change', () => { try { localStorage.setItem(PER_KEY, $('#mPer').value); } catch (e) {} A.page = 1; renderMembers(); });
+$('#mPage').addEventListener('click', e => { const b = e.target.closest('button[data-p]'); if (!b || b.disabled) return; A.page = +b.dataset.p; renderMembers(); $('#mQ').scrollIntoView({ block: 'start' }); });
 function renderMembers() {
   const all = A.members, off = all.filter(m => !m.active).length, noacc = all.filter(m => !m.accountReady).length;
   $('#mStats').innerHTML = [['전체 회원', all.length], ['혜택 받는 회원', all.length - off], ['혜택 중지', off], ['로그인 준비 안 됨', noacc]]
@@ -463,7 +490,10 @@ function renderMembers() {
   paintCho(all);
   const list = all.filter(m => (!A.cho || choOf(m.name) === A.cho) && (!A.sur || surOf(m.name) === A.sur) && (!q || m.name.toLowerCase().includes(q) || (qd && m.phone.includes(qd))) &&
     (!f || (f === 'off' && !m.active) || (f === 'noacc' && !m.accountReady) || (f === 'first' && m.accountReady && m.mustChange)));
-  $('#mBody').innerHTML = list.length ? list.map(m => `<tr data-k="${m.phone}">
+  const per = perOf(), pages = Math.max(1, Math.ceil(list.length / per));
+  A.page = Math.min(Math.max(1, A.page || 1), pages);
+  paintPager(list.length, per, pages);
+  $('#mBody').innerHTML = list.length ? list.slice((A.page - 1) * per, A.page * per).map(m => `<tr data-k="${m.phone}">
     <td style="white-space:normal;min-width:120px"><b>${esc(m.name)}</b><div class="sub2 num">${esc([m.gender, m.joinDate ? '가입 ' + m.joinDate.replace(/-/g, '.') : ''].filter(Boolean).join(' · '))}</div>${m.memo ? `<div class="sub2">${esc(m.memo)}</div>` : ''}</td>
     <td class="num">${BF.fmtPhone(m.phone)}</td>
     <td class="num">${birthOk(m.birth6) ? m.birth6 : '<span class="tag off">없음</span>'}</td>
@@ -540,7 +570,7 @@ $('#mBody').addEventListener('click', e => {
   if (b.dataset.op === 'more') { e.stopPropagation(); return openMPop(m, b); }
   memberOp(m, b.dataset.op);
 });
-$('#mQ').addEventListener('input', renderMembers); $('#mF').addEventListener('change', renderMembers);
+$('#mQ').addEventListener('input', () => { A.page = 1; renderMembers(); }); $('#mF').addEventListener('change', () => { A.page = 1; renderMembers(); });
 $('#addM').addEventListener('click', () => openMember(null));
 
 // 계정 한꺼번에 만들기 (서버가 한 시간에 만들 수 있는 수를 제한하므로, 막히면 멈추고 나중에 이어서 함)
